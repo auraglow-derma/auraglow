@@ -1,0 +1,1342 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+
+// ── Supabase client ──────────────────────────────────────────────────────────
+const SUPABASE_URL = "https://your-project.supabase.co";
+const SUPABASE_ANON_KEY = "your-anon-key";
+const WA_NUMBER = "233266601710";
+
+const supabase = {
+  from: (table) => ({
+    select: async (cols = "*") => {
+      try {
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?select=${cols}`, {
+          headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+        });
+        const data = await r.json();
+        return { data: Array.isArray(data) ? data : [], error: null };
+      } catch (e) { return { data: [], error: e }; }
+    },
+    insert: async (row) => {
+      try {
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, {
+          method: "POST",
+          headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json", Prefer: "return=representation" },
+          body: JSON.stringify(row),
+        });
+        const data = await r.json();
+        return { data, error: null };
+      } catch (e) { return { data: null, error: e }; }
+    },
+    update: async (row) => ({
+      eq: async (col, val) => {
+        try {
+          const r = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${col}=eq.${val}`, {
+            method: "PATCH",
+            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json" },
+            body: JSON.stringify(row),
+          });
+          return { error: null };
+        } catch (e) { return { error: e }; }
+      },
+    }),
+    delete: () => ({
+      eq: async (col, val) => {
+        try {
+          await fetch(`${SUPABASE_URL}/rest/v1/${table}?${col}=eq.${val}`, {
+            method: "DELETE",
+            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+          });
+          return { error: null };
+        } catch (e) { return { error: e }; }
+      },
+    }),
+  }),
+};
+
+// ── Demo data ────────────────────────────────────────────────────────────────
+const DEMO_PRODUCTS = [
+  { id: 1, name: "Rose Glow Serum", price: 189, description: "A luxurious vitamin C serum enriched with Bulgarian rose extract. Brightens, firms and evens skin tone for a radiant glow.", category: "Serums", skin_type: "All skin types", image: "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=400&q=80", stock: 24, rating: 4.8, reviews: 142, badge: "Best Seller" },
+  { id: 2, name: "Honey Dew Moisturiser", price: 145, description: "A rich yet lightweight moisturiser with raw honey and hyaluronic acid. 72-hour hydration that melts into skin.", category: "Moisturisers", skin_type: "Dry & Combination", image: "https://images.unsplash.com/photo-1611080626919-7cf5a9dbab12?w=400&q=80", stock: 18, rating: 4.9, reviews: 98, badge: "New" },
+  { id: 3, name: "Petal Soft Cleanser", price: 89, description: "A gentle micellar gel cleanser with peach blossom and ceramides. Removes makeup, pollution and excess sebum without stripping.", category: "Cleansers", skin_type: "Sensitive & Normal", image: "https://images.unsplash.com/photo-1556228578-8c89e6adf883?w=400&q=80", stock: 35, rating: 4.7, reviews: 211, badge: "" },
+  { id: 4, name: "Gold Elixir Face Oil", price: 245, description: "A sumptuous blend of 24k gold, squalane and sea buckthorn oil. Restores luminosity and softens fine lines overnight.", category: "Oils", skin_type: "Dry & Mature", image: "https://images.unsplash.com/photo-1617897903246-719242758050?w=400&q=80", stock: 12, rating: 5.0, reviews: 67, badge: "Luxury" },
+  { id: 5, name: "Velvet Matte Sunscreen SPF50", price: 120, description: "Invisible SPF50 PA++++ with niacinamide. No white cast, no greasiness. Perfect under makeup.", category: "Sunscreen", skin_type: "All skin types", image: "https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?w=400&q=80", stock: 40, rating: 4.6, reviews: 189, badge: "" },
+  { id: 6, name: "Sakura Eye Cream", price: 165, description: "Caffeine-infused eye cream with Japanese cherry blossom. Depuffs, brightens dark circles and firms the delicate eye area.", category: "Eye Care", skin_type: "All skin types", image: "https://images.unsplash.com/photo-1596755389378-c31d21fd1273?w=400&q=80", stock: 22, rating: 4.8, reviews: 54, badge: "Popular" },
+];
+
+const DEMO_ORDERS = [
+  { id: "ORD-001", customer_name: "Akosua Mensah", total: 334, status: "delivered", created_at: "2025-05-28", items: 2 },
+  { id: "ORD-002", customer_name: "Ama Boateng", total: 189, status: "processing", created_at: "2025-06-01", items: 1 },
+  { id: "ORD-003", customer_name: "Abena Asante", total: 554, status: "shipped", created_at: "2025-06-02", items: 3 },
+];
+
+const CATEGORIES = ["All", "Serums", "Moisturisers", "Cleansers", "Oils", "Sunscreen", "Eye Care", "Toners", "Masks", "Exfoliants", "Face Masks", "Lip Care Products", "Facial Oils", "Body Care Products"];
+
+// ── CSS ──────────────────────────────────────────────────────────────────────
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=DM+Sans:wght@300;400;500;600&display=swap');
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+:root {
+  --cream:#FAF7F2;
+  --nude:#F2EAE0;
+  --blush:#F5D5C8;
+  --rose:#E8A99A;
+  --gold:#C9A96E;
+  --gold-light:#E8D5A3;
+  --gold-dark:#A07840;
+  --text:#2C2016;
+  --text-mid:#6B5744;
+  --text-light:#A08070;
+  --white:#FFFFFF;
+  --border:#E8DDD0;
+  --shadow:0 4px 32px rgba(44,32,22,.08);
+  --shadow-lg:0 12px 48px rgba(44,32,22,.14);
+  --r:14px;
+}
+
+html{scroll-behavior:smooth}
+body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--text);-webkit-font-smoothing:antialiased}
+
+/* Scrollbar */
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:var(--nude)}
+::-webkit-scrollbar-thumb{background:var(--gold);border-radius:3px}
+
+/* Typography */
+.serif{font-family:'Cormorant Garamond',serif}
+
+/* Mesh background */
+.mesh-bg{
+  background:
+    radial-gradient(ellipse 80% 60% at 20% 10%,rgba(232,169,154,.22) 0%,transparent 55%),
+    radial-gradient(ellipse 60% 80% at 80% 5%,rgba(201,169,110,.18) 0%,transparent 50%),
+    radial-gradient(ellipse 70% 50% at 60% 90%,rgba(245,213,200,.28) 0%,transparent 55%),
+    radial-gradient(ellipse 90% 40% at 10% 80%,rgba(232,213,163,.2) 0%,transparent 60%),
+    var(--cream);
+}
+
+/* Nav */
+.nav{position:fixed;top:0;left:0;right:0;z-index:100;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);background:rgba(250,247,242,.88);border-bottom:1px solid var(--border);padding:0 24px;height:68px;display:flex;align-items:center;justify-content:space-between}
+.nav-logo{font-family:'Cormorant Garamond',serif;font-size:1.65rem;font-weight:600;color:var(--text);letter-spacing:.02em;cursor:pointer}
+.nav-logo span{color:var(--gold)}
+.nav-links{display:flex;gap:28px;align-items:center}
+.nav-link{font-size:.82rem;font-weight:500;color:var(--text-mid);cursor:pointer;letter-spacing:.06em;text-transform:uppercase;transition:color .2s;background:none;border:none}
+.nav-link:hover,.nav-link.active{color:var(--gold-dark)}
+.nav-actions{display:flex;gap:12px;align-items:center}
+.nav-icon-btn{background:none;border:none;cursor:pointer;color:var(--text-mid);width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;transition:background .2s,color .2s;position:relative}
+.nav-icon-btn:hover{background:var(--blush);color:var(--gold-dark)}
+.cart-badge{position:absolute;top:4px;right:4px;background:var(--gold);color:#fff;font-size:.6rem;font-weight:700;width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:none;cursor:pointer;border-radius:50px;font-family:'DM Sans',sans-serif;font-weight:500;letter-spacing:.04em;transition:all .25s;text-decoration:none}
+.btn-gold{background:linear-gradient(135deg,var(--gold) 0%,var(--gold-dark) 100%);color:#fff;padding:12px 28px;font-size:.85rem;box-shadow:0 4px 20px rgba(160,120,64,.3)}
+.btn-gold:hover{transform:translateY(-2px);box-shadow:0 8px 28px rgba(160,120,64,.4)}
+.btn-outline{background:transparent;border:1.5px solid var(--gold);color:var(--gold-dark);padding:11px 26px;font-size:.85rem}
+.btn-outline:hover{background:var(--gold-light);border-color:var(--gold-dark)}
+.btn-sm{padding:8px 18px;font-size:.78rem}
+.btn-wa{background:linear-gradient(135deg,#25D366,#128C7E);color:#fff;padding:10px 20px;font-size:.8rem}
+.btn-wa:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(37,211,102,.35)}
+.btn-danger{background:#fee2e2;color:#dc2626;padding:8px 16px;font-size:.78rem}
+.btn-danger:hover{background:#fecaca}
+
+/* Hero */
+.hero{min-height:100vh;display:flex;align-items:center;padding:100px 48px 80px;position:relative;overflow:hidden}
+.hero-content{max-width:560px;z-index:1}
+.hero-eyebrow{font-size:.72rem;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin-bottom:20px;display:flex;align-items:center;gap:10px}
+.hero-eyebrow::before{content:'';display:block;width:32px;height:1.5px;background:var(--gold)}
+.hero-title{font-family:'Cormorant Garamond',serif;font-size:clamp(3rem,7vw,5.5rem);line-height:1.05;font-weight:400;color:var(--text);margin-bottom:24px}
+.hero-title em{font-style:italic;color:var(--gold-dark)}
+.hero-subtitle{font-size:1rem;color:var(--text-mid);line-height:1.7;margin-bottom:40px;font-weight:300;max-width:420px}
+.hero-actions{display:flex;gap:14px;flex-wrap:wrap}
+.hero-visual{position:absolute;right:0;top:0;bottom:0;width:52%;overflow:hidden}
+.hero-visual img{width:100%;height:100%;object-fit:cover}
+.hero-visual::after{content:'';position:absolute;left:0;top:0;bottom:0;width:40%;background:linear-gradient(to right,var(--cream),transparent)}
+.hero-stats{display:flex;gap:40px;margin-top:52px;padding-top:32px;border-top:1px solid var(--border)}
+.hero-stat-num{font-family:'Cormorant Garamond',serif;font-size:2rem;font-weight:600;color:var(--text)}
+.hero-stat-label{font-size:.72rem;color:var(--text-light);letter-spacing:.08em;text-transform:uppercase;margin-top:2px}
+
+/* Marquee */
+.marquee-wrap{overflow:hidden;background:var(--gold);padding:12px 0}
+.marquee-track{display:flex;gap:48px;animation:marquee 22s linear infinite;white-space:nowrap}
+@keyframes marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.marquee-item{font-size:.72rem;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:#fff;display:flex;align-items:center;gap:14px}
+.marquee-dot{width:4px;height:4px;border-radius:50%;background:rgba(255,255,255,.5)}
+
+/* Section */
+.section{padding:88px 48px}
+.section-header{text-align:center;margin-bottom:56px}
+.section-eyebrow{font-size:.7rem;font-weight:600;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin-bottom:12px}
+.section-title{font-family:'Cormorant Garamond',serif;font-size:clamp(2rem,4vw,3.2rem);font-weight:400;color:var(--text);line-height:1.15}
+.section-subtitle{font-size:.92rem;color:var(--text-mid);margin-top:12px;font-weight:300}
+
+/* Product grid */
+.product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:24px}
+.product-card{background:var(--white);border-radius:var(--r);overflow:hidden;border:1px solid var(--border);transition:all .3s;cursor:pointer;position:relative}
+.product-card:hover{transform:translateY(-6px);box-shadow:var(--shadow-lg)}
+.product-img-wrap{position:relative;aspect-ratio:1;overflow:hidden;background:var(--nude)}
+.product-img-wrap img{width:100%;height:100%;object-fit:cover;transition:transform .5s}
+.product-card:hover .product-img-wrap img{transform:scale(1.07)}
+.product-badge{position:absolute;top:12px;left:12px;background:var(--gold);color:#fff;font-size:.65rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:4px 10px;border-radius:20px}
+.wishlist-btn{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.9);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;color:var(--text-mid)}
+.wishlist-btn:hover,.wishlist-btn.active{background:var(--blush);color:var(--rose)}
+.product-body{padding:16px}
+.product-category{font-size:.68rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--text-light);margin-bottom:6px}
+.product-name{font-family:'Cormorant Garamond',serif;font-size:1.15rem;font-weight:500;color:var(--text);margin-bottom:6px;line-height:1.3}
+.product-skin{font-size:.72rem;color:var(--text-light);margin-bottom:8px}
+.product-rating{display:flex;align-items:center;gap:5px;margin-bottom:10px}
+.stars{color:var(--gold);font-size:.75rem}
+.rating-count{font-size:.7rem;color:var(--text-light)}
+.product-price{font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:600;color:var(--text)}
+.product-currency{font-size:.85rem;font-weight:400;color:var(--text-mid)}
+.product-actions{display:flex;gap:8px;margin-top:12px}
+.product-stock-out{font-size:.72rem;color:#dc2626;font-weight:500}
+
+/* Filters */
+.filters-bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:32px;align-items:center}
+.filter-chip{padding:8px 18px;border-radius:50px;font-size:.78rem;font-weight:500;border:1.5px solid var(--border);background:var(--white);color:var(--text-mid);cursor:pointer;transition:all .2s;letter-spacing:.04em}
+.filter-chip:hover{border-color:var(--gold);color:var(--gold-dark)}
+.filter-chip.active{background:var(--gold);border-color:var(--gold);color:#fff}
+.search-bar{display:flex;align-items:center;gap:10px;background:var(--white);border:1.5px solid var(--border);border-radius:50px;padding:10px 18px;max-width:340px;flex:1}
+.search-bar input{border:none;outline:none;font-family:'DM Sans',sans-serif;font-size:.85rem;color:var(--text);background:transparent;flex:1;min-width:0}
+.search-bar svg{color:var(--text-light);flex-shrink:0}
+
+/* Cart sidebar */
+.cart-overlay{position:fixed;inset:0;background:rgba(44,32,22,.35);z-index:200;display:flex;justify-content:flex-end;backdrop-filter:blur(4px);animation:fadeIn .2s}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.cart-drawer{width:min(420px,100vw);height:100%;background:var(--white);display:flex;flex-direction:column;box-shadow:-12px 0 48px rgba(44,32,22,.12);animation:slideIn .25s ease-out}
+@keyframes slideIn{from{transform:translateX(100%)}to{transform:translateX(0)}}
+.cart-header{padding:24px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.cart-title{font-family:'Cormorant Garamond',serif;font-size:1.5rem;font-weight:500}
+.cart-items{flex:1;overflow-y:auto;padding:20px}
+.cart-item{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid var(--border)}
+.cart-item-img{width:72px;height:72px;border-radius:10px;object-fit:cover;background:var(--nude)}
+.cart-item-info{flex:1;min-width:0}
+.cart-item-name{font-size:.88rem;font-weight:500;color:var(--text);margin-bottom:4px}
+.cart-item-price{font-family:'Cormorant Garamond',serif;font-size:1rem;font-weight:600;color:var(--gold-dark)}
+.qty-control{display:flex;align-items:center;gap:8px;margin-top:8px}
+.qty-btn{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--border);background:none;cursor:pointer;font-size:.9rem;display:flex;align-items:center;justify-content:center;transition:all .2s}
+.qty-btn:hover{background:var(--blush);border-color:var(--rose)}
+.qty-num{font-size:.85rem;font-weight:600;min-width:20px;text-align:center}
+.cart-footer{padding:20px;border-top:1px solid var(--border)}
+.cart-total-row{display:flex;justify-content:space-between;margin-bottom:16px}
+.cart-total-label{font-size:.85rem;color:var(--text-mid)}
+.cart-total-val{font-family:'Cormorant Garamond',serif;font-size:1.4rem;font-weight:600}
+
+/* Checkout modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(44,32,22,.4);z-index:300;display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(6px);animation:fadeIn .2s}
+.modal{background:var(--white);border-radius:20px;width:100%;max-width:500px;max-height:90vh;overflow-y:auto;box-shadow:var(--shadow-lg);animation:scaleIn .25s ease-out}
+@keyframes scaleIn{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
+.modal-header{padding:28px 28px 0;display:flex;justify-content:space-between;align-items:center}
+.modal-title{font-family:'Cormorant Garamond',serif;font-size:1.7rem;font-weight:500}
+.modal-body{padding:24px 28px 28px}
+.form-group{margin-bottom:18px}
+.form-label{font-size:.78rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-mid);margin-bottom:7px;display:block}
+.form-input{width:100%;padding:12px 16px;border:1.5px solid var(--border);border-radius:10px;font-family:'DM Sans',sans-serif;font-size:.88rem;color:var(--text);background:var(--cream);outline:none;transition:border-color .2s}
+.form-input:focus{border-color:var(--gold)}
+.form-select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23A08070' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center}
+
+/* Payment methods */
+.payment-methods{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px}
+.pay-method{border:2px solid var(--border);border-radius:10px;padding:12px;cursor:pointer;text-align:center;transition:all .2s}
+.pay-method:hover{border-color:var(--gold-light)}
+.pay-method.selected{border-color:var(--gold);background:rgba(201,169,110,.08)}
+.pay-method-name{font-size:.78rem;font-weight:600;color:var(--text-mid);margin-top:6px}
+.pay-method-icon{font-size:1.4rem}
+
+/* Categories */
+.cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px}
+.cat-card{background:var(--white);border:1px solid var(--border);border-radius:var(--r);padding:28px 20px;text-align:center;cursor:pointer;transition:all .25s}
+.cat-card:hover{background:linear-gradient(135deg,var(--blush),var(--nude));border-color:var(--rose);transform:translateY(-3px)}
+.cat-icon{font-size:2rem;margin-bottom:10px}
+.cat-name{font-family:'Cormorant Garamond',serif;font-size:1.05rem;font-weight:500;color:var(--text)}
+.cat-count{font-size:.72rem;color:var(--text-light);margin-top:4px}
+
+/* Testimonials */
+.testimonials-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:24px}
+.testimonial-card{background:var(--white);border:1px solid var(--border);border-radius:var(--r);padding:28px;position:relative}
+.testimonial-card::before{content:'"';font-family:'Cormorant Garamond',serif;font-size:5rem;color:var(--blush);position:absolute;top:10px;left:22px;line-height:1;pointer-events:none}
+.testimonial-text{font-size:.9rem;color:var(--text-mid);line-height:1.7;margin-bottom:20px;position:relative;z-index:1;padding-top:20px}
+.testimonial-author{display:flex;align-items:center;gap:12px}
+.testimonial-avatar{width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,var(--blush),var(--rose));display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.88rem;color:#fff}
+.testimonial-name{font-weight:600;font-size:.85rem;color:var(--text)}
+.testimonial-loc{font-size:.72rem;color:var(--text-light)}
+
+/* FAQ */
+.faq-item{border-bottom:1px solid var(--border);padding:20px 0}
+.faq-q{display:flex;justify-content:space-between;align-items:center;cursor:pointer;font-weight:500;font-size:.9rem;color:var(--text)}
+.faq-a{font-size:.88rem;color:var(--text-mid);line-height:1.7;padding-top:12px;display:none}
+.faq-a.open{display:block}
+.faq-icon{font-size:1.2rem;color:var(--gold);transition:transform .2s;flex-shrink:0}
+.faq-icon.open{transform:rotate(45deg)}
+
+/* Admin */
+.admin-layout{display:flex;min-height:100vh}
+.admin-sidebar{width:250px;background:var(--text);color:#fff;padding:32px 0;flex-shrink:0;position:sticky;top:0;height:100vh;overflow-y:auto}
+.admin-logo{padding:0 24px 32px;font-family:'Cormorant Garamond',serif;font-size:1.4rem;font-weight:600;border-bottom:1px solid rgba(255,255,255,.1);margin-bottom:8px}
+.admin-logo span{color:var(--gold)}
+.admin-nav-item{display:flex;align-items:center;gap:12px;padding:12px 24px;cursor:pointer;font-size:.85rem;color:rgba(255,255,255,.7);transition:all .2s}
+.admin-nav-item:hover,.admin-nav-item.active{background:rgba(201,169,110,.15);color:#fff;border-left:3px solid var(--gold)}
+.admin-main{flex:1;padding:40px;background:var(--cream);overflow-y:auto}
+.admin-topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:36px}
+.admin-page-title{font-family:'Cormorant Garamond',serif;font-size:2rem;font-weight:500}
+.stat-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:20px;margin-bottom:40px}
+.stat-card{background:var(--white);border-radius:var(--r);padding:24px;border:1px solid var(--border)}
+.stat-icon{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;margin-bottom:14px;font-size:1.3rem}
+.stat-num{font-family:'Cormorant Garamond',serif;font-size:2.2rem;font-weight:600;color:var(--text)}
+.stat-label{font-size:.78rem;color:var(--text-light);letter-spacing:.06em;text-transform:uppercase;margin-top:4px}
+.admin-table{width:100%;border-collapse:collapse;background:var(--white);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow)}
+.admin-table th{background:var(--nude);font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text-mid);padding:14px 16px;text-align:left}
+.admin-table td{padding:14px 16px;border-bottom:1px solid var(--border);font-size:.85rem;color:var(--text)}
+.admin-table tr:last-child td{border-bottom:none}
+.admin-table tr:hover td{background:rgba(250,247,242,.7)}
+.status-badge{display:inline-block;padding:4px 10px;border-radius:20px;font-size:.68rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.status-delivered{background:#d1fae5;color:#065f46}
+.status-processing{background:#fef3c7;color:#92400e}
+.status-shipped{background:#dbeafe;color:#1e40af}
+.status-cancelled{background:#fee2e2;color:#991b1b}
+.product-form{background:var(--white);border-radius:var(--r);padding:32px;border:1px solid var(--border);max-width:720px}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.img-upload{border:2px dashed var(--border);border-radius:12px;padding:32px;text-align:center;cursor:pointer;transition:border-color .2s}
+.img-upload:hover{border-color:var(--gold)}
+.img-upload-icon{font-size:2.5rem;margin-bottom:10px}
+.img-upload-text{font-size:.85rem;color:var(--text-mid)}
+
+/* Newsletter */
+.newsletter-section{background:linear-gradient(135deg,var(--text) 0%,#3D2A1A 100%);padding:80px 48px;text-align:center}
+.newsletter-title{font-family:'Cormorant Garamond',serif;font-size:2.5rem;color:#fff;margin-bottom:12px}
+.newsletter-sub{font-size:.9rem;color:rgba(255,255,255,.65);margin-bottom:32px}
+.newsletter-form{display:flex;max-width:440px;margin:0 auto;gap:0}
+.newsletter-input{flex:1;padding:14px 20px;border:none;border-radius:50px 0 0 50px;font-family:'DM Sans',sans-serif;font-size:.88rem;outline:none}
+.newsletter-btn{padding:14px 24px;background:var(--gold);color:#fff;border:none;border-radius:0 50px 50px 0;cursor:pointer;font-weight:600;font-size:.85rem;transition:background .2s;white-space:nowrap}
+.newsletter-btn:hover{background:var(--gold-dark)}
+
+/* Footer */
+.footer{background:var(--text);color:#fff;padding:60px 48px 32px}
+.footer-grid{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:48px;margin-bottom:48px}
+.footer-brand-name{font-family:'Cormorant Garamond',serif;font-size:1.5rem;font-weight:600;margin-bottom:12px}
+.footer-brand-name span{color:var(--gold)}
+.footer-desc{font-size:.82rem;color:rgba(255,255,255,.55);line-height:1.7;margin-bottom:20px}
+.footer-heading{font-size:.72rem;font-weight:700;letter-spacing:.15em;text-transform:uppercase;color:var(--gold);margin-bottom:16px}
+.footer-link{display:block;font-size:.82rem;color:rgba(255,255,255,.55);margin-bottom:10px;cursor:pointer;transition:color .2s;text-decoration:none}
+.footer-link:hover{color:#fff}
+.footer-bottom{border-top:1px solid rgba(255,255,255,.1);padding-top:24px;display:flex;justify-content:space-between;align-items:center;font-size:.75rem;color:rgba(255,255,255,.4)}
+.social-links{display:flex;gap:10px}
+.social-btn{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.08);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.6);transition:all .2s;font-size:.9rem}
+.social-btn:hover{background:var(--gold);color:#fff}
+
+/* Toast */
+.toast{position:fixed;bottom:24px;right:24px;background:var(--text);color:#fff;padding:14px 22px;border-radius:12px;font-size:.85rem;z-index:1000;display:flex;align-items:center;gap:10px;box-shadow:var(--shadow-lg);animation:toastIn .3s ease-out}
+@keyframes toastIn{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+
+/* Wishlist page */
+.empty-state{text-align:center;padding:80px 20px}
+.empty-icon{font-size:4rem;margin-bottom:16px}
+.empty-title{font-family:'Cormorant Garamond',serif;font-size:1.8rem;color:var(--text);margin-bottom:8px}
+.empty-sub{font-size:.88rem;color:var(--text-light);margin-bottom:24px}
+
+/* Admin login */
+.admin-login{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--text);background-image:radial-gradient(ellipse at 20% 50%,rgba(201,169,110,.15) 0%,transparent 55%),radial-gradient(ellipse at 80% 20%,rgba(232,169,154,.1) 0%,transparent 50%)}
+.admin-login-box{background:rgba(255,255,255,.06);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:48px;width:380px;max-width:90vw}
+.admin-login-logo{font-family:'Cormorant Garamond',serif;font-size:2rem;color:#fff;text-align:center;margin-bottom:8px}
+.admin-login-logo span{color:var(--gold)}
+.admin-login-sub{text-align:center;font-size:.8rem;color:rgba(255,255,255,.45);margin-bottom:32px;letter-spacing:.1em;text-transform:uppercase}
+.admin-login .form-label{color:rgba(255,255,255,.6)}
+.admin-login .form-input{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.15);color:#fff}
+.admin-login .form-input::placeholder{color:rgba(255,255,255,.3)}
+.admin-login .form-input:focus{border-color:var(--gold)}
+
+/* Mobile menu */
+.mobile-menu{display:none}
+.hamburger{display:none;background:none;border:none;cursor:pointer;color:var(--text);padding:4px}
+
+/* Product detail */
+.product-detail{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start;padding-top:20px}
+.product-detail-img{border-radius:var(--r);overflow:hidden;aspect-ratio:1;background:var(--nude)}
+.product-detail-img img{width:100%;height:100%;object-fit:cover}
+.product-detail-price{font-family:'Cormorant Garamond',serif;font-size:2.2rem;font-weight:600;color:var(--text);margin:16px 0}
+.product-detail-desc{font-size:.9rem;color:var(--text-mid);line-height:1.75;margin-bottom:20px}
+.product-detail-tags{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px}
+.tag{padding:5px 12px;background:var(--nude);border-radius:20px;font-size:.72rem;color:var(--text-mid);font-weight:500}
+.qty-big{display:flex;align-items:center;gap:14px;margin-bottom:24px}
+.qty-big-btn{width:38px;height:38px;border-radius:50%;border:1.5px solid var(--border);background:none;cursor:pointer;font-size:1.1rem;display:flex;align-items:center;justify-content:center;transition:all .2s}
+.qty-big-btn:hover{background:var(--blush);border-color:var(--rose)}
+.qty-big-num{font-family:'Cormorant Garamond',serif;font-size:1.5rem;font-weight:600;min-width:28px;text-align:center}
+
+/* Review form */
+.review-form{background:var(--nude);border-radius:var(--r);padding:24px;margin-top:24px}
+.star-select{display:flex;gap:6px;margin-bottom:12px}
+.star-select span{font-size:1.5rem;cursor:pointer;transition:transform .1s}
+.star-select span:hover{transform:scale(1.2)}
+.review-list{margin-top:24px;display:flex;flex-direction:column;gap:16px}
+.review-item{background:var(--white);border:1px solid var(--border);border-radius:12px;padding:18px}
+.review-item-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.review-item-name{font-weight:600;font-size:.85rem}
+.review-item-text{font-size:.85rem;color:var(--text-mid);line-height:1.6}
+
+/* Responsive */
+@media(max-width:900px){
+  .hero{padding:100px 24px 60px;flex-direction:column}
+  .hero-visual{display:none}
+  .section{padding:60px 24px}
+  .footer-grid{grid-template-columns:1fr 1fr}
+  .product-detail{grid-template-columns:1fr}
+  .form-row{grid-template-columns:1fr}
+  .admin-layout{flex-direction:column}
+  .admin-sidebar{width:100%;height:auto;position:static;display:flex;flex-wrap:wrap;padding:12px 16px;gap:4px}
+  .admin-nav-item{padding:8px 14px;border-radius:8px;font-size:.78rem}
+  .admin-nav-item:hover,.admin-nav-item.active{border-left:none;background:rgba(201,169,110,.2)}
+  .admin-main{padding:24px 16px}
+  .hamburger{display:block}
+  .nav-links{display:none}
+}
+@media(max-width:600px){
+  .footer-grid{grid-template-columns:1fr}
+  .hero-stats{gap:24px}
+  .stat-cards{grid-template-columns:1fr 1fr}
+  .newsletter-form{flex-direction:column;border-radius:12px;overflow:hidden}
+  .newsletter-input{border-radius:10px 10px 0 0}
+  .newsletter-btn{border-radius:0 0 10px 10px;padding:12px}
+}
+`;
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+const formatPrice = (p) => `GH₵ ${Number(p).toFixed(2)}`;
+const Stars = ({ n = 5 }) => "★".repeat(Math.round(n)) + "☆".repeat(5 - Math.round(n));
+const initials = (name) => name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+
+function Toast({ msg, onDone }) {
+  useEffect(() => { const t = setTimeout(onDone, 3000); return () => clearTimeout(t); }, []);
+  return <div className="toast">✓ {msg}</div>;
+}
+
+// ── Main App ──────────────────────────────────────────────────────────────────
+export default function AuraGlow() {
+  const [page, setPage] = useState("home");
+  const [products, setProducts] = useState(DEMO_PRODUCTS);
+  const [cart, setCart] = useState([]);
+  const [wishlist, setWishlist] = useState([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [adminAuthed, setAdminAuthed] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [orders, setOrders] = useState(DEMO_ORDERS);
+  const [reviews, setReviews] = useState({});
+
+  const showToast = (msg) => setToast(msg);
+  const cartCount = cart.reduce((s, i) => s + i.qty, 0);
+  const cartTotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
+
+  const addToCart = (product) => {
+    setCart((prev) => {
+      const ex = prev.find((i) => i.id === product.id);
+      if (ex) return prev.map((i) => i.id === product.id ? { ...i, qty: i.qty + 1 } : i);
+      return [...prev, { ...product, qty: 1 }];
+    });
+    showToast(`${product.name} added to cart`);
+  };
+
+  const removeFromCart = (id) => setCart((prev) => prev.filter((i) => i.id !== id));
+  const updateQty = (id, delta) => {
+    setCart((prev) => prev.map((i) => i.id === id ? { ...i, qty: Math.max(1, i.qty + delta) } : i));
+  };
+
+  const toggleWishlist = (id) => {
+    setWishlist((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  };
+
+  const nav = (p) => { setPage(p); window.scrollTo(0, 0); };
+
+  return (
+    <>
+      <style>{CSS}</style>
+      {toast && <Toast msg={toast} onDone={() => setToast(null)} />}
+
+      {/* ── NAV ── */}
+      {page !== "admin" && page !== "admin-login" && (
+        <nav className="nav">
+          <div className="nav-logo" onClick={() => nav("home")}>Aura<span>Glow</span></div>
+          <div className="nav-links">
+            {["home", "store", "about"].map((p) => (
+              <button key={p} className={`nav-link ${page === p ? "active" : ""}`} onClick={() => nav(p)}>
+                {p.charAt(0).toUpperCase() + p.slice(1)}
+              </button>
+            ))}
+            <button className="nav-link" onClick={() => nav("wishlist")}>Wishlist</button>
+          </div>
+          <div className="nav-actions">
+            <button className="nav-icon-btn" onClick={() => nav("wishlist")} title="Wishlist">
+              ♡ {wishlist.length > 0 && <span className="cart-badge">{wishlist.length}</span>}
+            </button>
+            <button className="nav-icon-btn" onClick={() => setCartOpen(true)} title="Cart">
+              🛍
+              {cartCount > 0 && <span className="cart-badge">{cartCount}</span>}
+            </button>
+          </div>
+        </nav>
+      )}
+
+      {/* ── PAGES ── */}
+      {page === "home" && <HomePage products={products} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} nav={nav} setSelectedProduct={setSelectedProduct} showToast={showToast} />}
+      {page === "store" && <StorePage products={products} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} nav={nav} setSelectedProduct={setSelectedProduct} />}
+      {page === "wishlist" && <WishlistPage products={products.filter((p) => wishlist.includes(p.id))} addToCart={addToCart} toggleWishlist={toggleWishlist} nav={nav} />}
+      {page === "product" && selectedProduct && <ProductDetailPage product={selectedProduct} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist} nav={nav} reviews={reviews} setReviews={setReviews} showToast={showToast} />}
+      {page === "about" && <AboutPage nav={nav} />}
+      {page === "admin-login" && <AdminLogin onAuth={() => { setAdminAuthed(true); setPage("admin"); }} />}
+      {page === "admin" && (adminAuthed ? <AdminDashboard products={products} setProducts={setProducts} orders={orders} setOrders={setOrders} showToast={showToast} nav={nav} /> : <AdminLogin onAuth={() => { setAdminAuthed(true); }} />)}
+
+      {/* ── Footer on customer pages ── */}
+      {!["admin", "admin-login"].includes(page) && <SiteFooter nav={nav} showToast={showToast} />}
+
+      {/* ── Cart drawer ── */}
+      {cartOpen && (
+        <div className="cart-overlay" onClick={(e) => e.target === e.currentTarget && setCartOpen(false)}>
+          <div className="cart-drawer">
+            <div className="cart-header">
+              <span className="cart-title serif">Your Cart ({cartCount})</span>
+              <button className="nav-icon-btn" onClick={() => setCartOpen(false)}>✕</button>
+            </div>
+            <div className="cart-items">
+              {cart.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-icon">🛍</div>
+                  <div className="empty-title">Your cart is empty</div>
+                  <div className="empty-sub">Add some beautiful products!</div>
+                  <button className="btn btn-gold" onClick={() => { setCartOpen(false); nav("store"); }}>Shop Now</button>
+                </div>
+              ) : cart.map((item) => (
+                <div key={item.id} className="cart-item">
+                  <img className="cart-item-img" src={item.image} alt={item.name} />
+                  <div className="cart-item-info">
+                    <div className="cart-item-name">{item.name}</div>
+                    <div className="cart-item-price">{formatPrice(item.price)}</div>
+                    <div className="qty-control">
+                      <button className="qty-btn" onClick={() => updateQty(item.id, -1)}>−</button>
+                      <span className="qty-num">{item.qty}</span>
+                      <button className="qty-btn" onClick={() => updateQty(item.id, 1)}>+</button>
+                      <button className="btn btn-danger btn-sm" onClick={() => removeFromCart(item.id)} style={{ marginLeft: "auto" }}>Remove</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {cart.length > 0 && (
+              <div className="cart-footer">
+                <div className="cart-total-row">
+                  <span className="cart-total-label">Total</span>
+                  <span className="cart-total-val serif">{formatPrice(cartTotal)}</span>
+                </div>
+                <button className="btn btn-gold" style={{ width: "100%", marginBottom: "10px" }} onClick={() => { setCartOpen(false); setCheckoutOpen(true); }}>Checkout</button>
+                <button className="btn btn-wa" style={{ width: "100%" }} onClick={() => {
+                  const txt = cart.map((i) => `${i.qty}x ${i.name} @ ${formatPrice(i.price)}`).join("%0A");
+                  window.open(`https://wa.me/${WA_NUMBER}?text=Hello%20AuraGlow!%20I'd%20like%20to%20order:%0A${txt}%0A%0ATotal:%20${formatPrice(cartTotal)}`, "_blank");
+                }}>
+                  📱 Order via WhatsApp
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Checkout modal ── */}
+      {checkoutOpen && <CheckoutModal cart={cart} cartTotal={cartTotal} onClose={() => setCheckoutOpen(false)} onSuccess={(order) => { setOrders((o) => [order, ...o]); setCart([]); setCheckoutOpen(false); showToast("Order placed successfully! 🎉"); }} />}
+    </>
+  );
+}
+
+// ── HOME PAGE ────────────────────────────────────────────────────────────────
+function HomePage({ products, addToCart, wishlist, toggleWishlist, nav, setSelectedProduct, showToast }) {
+  const [faqOpen, setFaqOpen] = useState(null);
+  const bestSellers = products.slice(0, 4);
+  const faqs = [
+    { q: "How long does delivery take in Ghana?", a: "We deliver within 2-5 business days across Ghana. Accra and major cities typically receive orders within 1-2 days." },
+    { q: "Are your products 100% authentic?", a: "Absolutely! Every AuraGlow product is sourced directly from certified manufacturers and undergoes quality checks." },
+    { q: "Can I return a product?", a: "Yes — we offer a 7-day return policy for unopened, undamaged products. Contact us via WhatsApp to initiate a return." },
+    { q: "Do you ship outside Ghana?", a: "Currently we focus on Ghana-wide delivery. International shipping is coming soon!" },
+    { q: "Are the products suitable for all skin types?", a: "We carry products for every skin type. Each product listing clearly states skin type suitability so you can choose with confidence." },
+  ];
+  const testimonials = [
+    { text: "AuraGlow transformed my skincare routine! The Rose Glow Serum is literally magic — my skin has never looked better.", name: "Akosua Mensah", loc: "Accra, Ghana", stars: 5 },
+    { text: "Fast delivery, authentic products, and incredible customer service. I've been shopping here for 6 months and never been disappointed.", name: "Ama Boateng", loc: "Kumasi, Ghana", stars: 5 },
+    { text: "Finally found a skincare store that understands African skin tones. The Gold Elixir Face Oil is my holy grail product.", name: "Abena Asante", loc: "Takoradi, Ghana", stars: 5 },
+    { text: "The WhatsApp ordering is so convenient! Got my entire skincare haul delivered in 2 days. Highly recommend AuraGlow.", name: "Efua Darko", loc: "Cape Coast, Ghana", stars: 5 },
+  ];
+
+  return (
+    <div style={{ paddingTop: "68px" }}>
+      {/* Hero */}
+      <section className="hero mesh-bg">
+        <div className="hero-content">
+          <div className="hero-eyebrow">Premium Skincare</div>
+          <h1 className="hero-title serif">
+            Glow with<br /><em>Confidence</em>
+          </h1>
+          <p className="hero-subtitle">Curated luxury skincare crafted for radiant, healthy skin. Clean formulas, authentic products, delivered across Ghana.</p>
+          <div className="hero-actions">
+            <button className="btn btn-gold" onClick={() => nav("store")}>Shop Collection →</button>
+            <a className="btn btn-outline" href={`https://wa.me/${WA_NUMBER}`} target="_blank" rel="noreferrer">📱 WhatsApp Us</a>
+          </div>
+          <div className="hero-stats">
+            <div><div className="hero-stat-num serif">5k+</div><div className="hero-stat-label">Happy Customers</div></div>
+            <div><div className="hero-stat-num serif">100%</div><div className="hero-stat-label">Authentic</div></div>
+            <div><div className="hero-stat-num serif">GH ✓</div><div className="hero-stat-label">Fast Delivery</div></div>
+          </div>
+        </div>
+        <div className="hero-visual">
+          <img src="https://images.unsplash.com/photo-1596462502278-27bfdc403348?w=900&q=85" alt="Skincare" />
+        </div>
+      </section>
+
+      {/* Marquee */}
+      <div className="marquee-wrap">
+        {[...Array(2)].map((_, i) => (
+          <div key={i} className="marquee-track">
+            {["Clean Formulas", "GH Delivery", "100% Authentic", "Luxury Skincare", "Ghana Owned", "Glow with Confidence", "Premium Quality", "WhatsApp Orders"].map((t, j) => (
+              <span key={j} className="marquee-item">{t}<span className="marquee-dot" /></span>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {/* Categories */}
+      <section className="section" style={{ background: "var(--white)" }}>
+        <div className="section-header">
+          <div className="section-eyebrow">Browse by Category</div>
+          <h2 className="section-title serif">Shop The Ritual</h2>
+        </div>
+        <div className="cat-grid" style={{ maxWidth: 1100, margin: "0 auto" }}>
+          {[
+            { icon: "💧", name: "Serums", count: 12 }, { icon: "🧴", name: "Moisturisers", count: 8 },
+            { icon: "✨", name: "Cleansers", count: 6 }, { icon: "🌿", name: "Oils", count: 5 },
+            { icon: "☀️", name: "Sunscreen", count: 4 }, { icon: "👁", name: "Eye Care", count: 7 },
+            { icon: "🌸", name: "Toners", count: 5 }, { icon: "🍯", name: "Masks", count: 9 },
+            { icon: "🧖", name: "Exfoliants", count: 6 }, { icon: "🎭", name: "Face Masks", count: 8 },
+            { icon: "💋", name: "Lip Care Products", count: 4 }, { icon: "🫙", name: "Facial Oils", count: 7 },
+            { icon: "🛁", name: "Body Care Products", count: 11 },
+          ].map((c) => (
+            <div key={c.name} className="cat-card" onClick={() => nav("store")}>
+              <div className="cat-name serif">{c.name}</div>
+              <div className="cat-count">{c.count} products</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Best Sellers */}
+      <section className="section mesh-bg">
+        <div style={{ maxWidth: 1200, margin: "0 auto" }}>
+          <div className="section-header">
+            <div className="section-eyebrow">Most Loved</div>
+            <h2 className="section-title serif">Best Sellers</h2>
+            <p className="section-subtitle">Trusted by thousands of glowing skin enthusiasts across Ghana</p>
+          </div>
+          <div className="product-grid">
+            {bestSellers.map((p) => (
+              <ProductCard key={p.id} product={p} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist}
+                onClick={() => { setSelectedProduct(p); nav("product"); }} />
+            ))}
+          </div>
+          <div style={{ textAlign: "center", marginTop: 40 }}>
+            <button className="btn btn-outline" onClick={() => nav("store")}>View All Products →</button>
+          </div>
+        </div>
+      </section>
+
+      {/* Why AuraGlow */}
+      <section className="section" style={{ background: "var(--white)" }}>
+        <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+          <div className="section-header">
+            <div className="section-eyebrow">Why Us</div>
+            <h2 className="section-title serif">The AuraGlow Promise</h2>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 24 }}>
+            {[
+              { icon: "🌿", title: "Clean Formulas", desc: "Every product is free from harmful chemicals. We prioritize ingredients that are safe, effective and skin-loving." },
+              { icon: "✅", title: "100% Authentic", desc: "All products are sourced directly from certified suppliers. No fakes, no compromises, ever." },
+              { icon: "🚚", title: "Fast GH Delivery", desc: "Nationwide delivery with tracking. Accra orders arrive in 1-2 days, other regions in 2-5 days." },
+              { icon: "💬", title: "WhatsApp Support", desc: "Got questions? We're one message away. Chat with us 24/7 for product advice and order help." },
+            ].map((item) => (
+              <div key={item.title} style={{ padding: "28px", background: "var(--nude)", borderRadius: "var(--r)", border: "1px solid var(--border)" }}>
+                <div style={{ fontSize: "2rem", marginBottom: 12 }}>{item.icon}</div>
+                <h3 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: "1.2rem", marginBottom: 8 }}>{item.title}</h3>
+                <p style={{ fontSize: ".85rem", color: "var(--text-mid)", lineHeight: 1.6 }}>{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Testimonials */}
+      <section className="section mesh-bg">
+        <div style={{ maxWidth: 1200, margin: "0 auto" }}>
+          <div className="section-header">
+            <div className="section-eyebrow">Customer Love</div>
+            <h2 className="section-title serif">Real Results, Real Stories</h2>
+          </div>
+          <div className="testimonials-grid">
+            {testimonials.map((t, i) => (
+              <div key={i} className="testimonial-card">
+                <p className="testimonial-text">{t.text}</p>
+                <div className="testimonial-author">
+                  <div className="testimonial-avatar">{initials(t.name)}</div>
+                  <div>
+                    <div className="testimonial-name">{t.name}</div>
+                    <div className="testimonial-loc">{t.loc} · {"★".repeat(t.stars)}</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <section className="section" style={{ background: "var(--white)" }}>
+        <div style={{ maxWidth: 720, margin: "0 auto" }}>
+          <div className="section-header">
+            <div className="section-eyebrow">FAQs</div>
+            <h2 className="section-title serif">Common Questions</h2>
+          </div>
+          {faqs.map((f, i) => (
+            <div key={i} className="faq-item">
+              <div className="faq-q" onClick={() => setFaqOpen(faqOpen === i ? null : i)}>
+                {f.q}
+                <span className={`faq-icon ${faqOpen === i ? "open" : ""}`}>+</span>
+              </div>
+              <div className={`faq-a ${faqOpen === i ? "open" : ""}`}>{f.a}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Newsletter */}
+      <NewsletterSection showToast={showToast} />
+
+      {/* Contact */}
+      <section className="section mesh-bg" id="contact">
+        <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+          <div className="section-header">
+            <div className="section-eyebrow">Get in Touch</div>
+            <h2 className="section-title serif">We'd Love to Hear from You</h2>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48, alignItems: "start" }}>
+            <div>
+              <h3 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: "1.5rem", marginBottom: 16 }}>Contact Us</h3>
+              <p style={{ fontSize: ".88rem", color: "var(--text-mid)", marginBottom: 24, lineHeight: 1.7 }}>For orders, enquiries, or any skin concerns, reach out to us. We're always happy to help you find your perfect glow.</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {[{ icon: "📱", label: "WhatsApp", val: "+233 266 601 710" }, { icon: "📧", label: "Email", val: "auraglow@gmail.com" }, { icon: "📍", label: "Location", val: "Cape Coast, Ghana" }].map((c) => (
+                  <div key={c.label} style={{ display: "flex", gap: 12, alignItems: "center", padding: 16, background: "var(--white)", borderRadius: 12, border: "1px solid var(--border)" }}>
+                    <span style={{ fontSize: "1.3rem" }}>{c.icon}</span>
+                    <div><div style={{ fontSize: ".72rem", color: "var(--text-light)", textTransform: "uppercase", letterSpacing: ".08em" }}>{c.label}</div><div style={{ fontSize: ".88rem", fontWeight: 500 }}>{c.val}</div></div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <a className="btn btn-wa" href={`https://wa.me/${WA_NUMBER}`} target="_blank" rel="noreferrer" style={{ display: "flex", justifyContent: "center", marginBottom: 16, fontSize: ".95rem", padding: "14px 24px", borderRadius: "var(--r)", textDecoration: "none" }}>
+                📱 Chat with Us on WhatsApp
+              </a>
+              <ContactForm showToast={showToast} />
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ── PRODUCT CARD ─────────────────────────────────────────────────────────────
+function ProductCard({ product, addToCart, wishlist, toggleWishlist, onClick }) {
+  return (
+    <div className="product-card">
+      <div className="product-img-wrap" onClick={onClick}>
+        <img src={product.image} alt={product.name} />
+        {product.badge && <span className="product-badge">{product.badge}</span>}
+        <button className={`wishlist-btn ${wishlist.includes(product.id) ? "active" : ""}`} onClick={(e) => { e.stopPropagation(); toggleWishlist(product.id); }}>
+          {wishlist.includes(product.id) ? "♥" : "♡"}
+        </button>
+      </div>
+      <div className="product-body">
+        <div className="product-category">{product.category}</div>
+        <div className="product-name serif" onClick={onClick}>{product.name}</div>
+        <div className="product-skin">For: {product.skin_type}</div>
+        <div className="product-rating">
+          <span className="stars">{Stars(product.rating)}</span>
+          <span className="rating-count">({product.reviews})</span>
+        </div>
+        <div className="product-price serif"><span className="product-currency">GH₵ </span>{Number(product.price).toFixed(2)}</div>
+        {product.stock === 0 ? (
+          <div className="product-stock-out" style={{ marginTop: 12 }}>Out of Stock</div>
+        ) : (
+          <div className="product-actions">
+            <button className="btn btn-gold btn-sm" style={{ flex: 1 }} onClick={() => addToCart(product)}>Add to Cart</button>
+            <a className="btn btn-wa btn-sm" href={`https://wa.me/${WA_NUMBER}?text=Hi!%20I'd%20like%20to%20order:%20${encodeURIComponent(product.name)}%20-%20${formatPrice(product.price)}`} target="_blank" rel="noreferrer">📱</a>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── STORE PAGE ───────────────────────────────────────────────────────────────
+function StorePage({ products, addToCart, wishlist, toggleWishlist, nav, setSelectedProduct }) {
+  const [search, setSearch] = useState("");
+  const [cat, setCat] = useState("All");
+  const [sort, setSort] = useState("default");
+
+  const filtered = products
+    .filter((p) => (cat === "All" || p.category === cat) && (!search || p.name.toLowerCase().includes(search.toLowerCase()) || p.description.toLowerCase().includes(search.toLowerCase())))
+    .sort((a, b) => sort === "price-asc" ? a.price - b.price : sort === "price-desc" ? b.price - a.price : sort === "rating" ? b.rating - a.rating : 0);
+
+  return (
+    <div style={{ paddingTop: 68, minHeight: "100vh" }}>
+      <div style={{ background: "linear-gradient(135deg, var(--blush) 0%, var(--nude) 100%)", padding: "60px 48px 40px" }}>
+        <div style={{ maxWidth: 1200, margin: "0 auto" }}>
+          <div className="section-eyebrow">Our Collection</div>
+          <h1 className="serif" style={{ fontSize: "clamp(2rem,5vw,3.5rem)", fontWeight: 400, marginBottom: 8 }}>Shop All Products</h1>
+          <p style={{ color: "var(--text-mid)", fontSize: ".9rem" }}>{filtered.length} products</p>
+        </div>
+      </div>
+      <section className="section" style={{ paddingTop: 40 }}>
+        <div style={{ maxWidth: 1200, margin: "0 auto" }}>
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 24, alignItems: "center" }}>
+            <div className="search-bar">
+              <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></svg>
+              <input placeholder="Search products…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+            <select className="form-input form-select" style={{ maxWidth: 180, borderRadius: 50 }} value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="default">Sort: Default</option>
+              <option value="price-asc">Price: Low → High</option>
+              <option value="price-desc">Price: High → Low</option>
+              <option value="rating">Top Rated</option>
+            </select>
+          </div>
+          <div className="filters-bar">
+            {CATEGORIES.map((c) => (
+              <button key={c} className={`filter-chip ${cat === c ? "active" : ""}`} onClick={() => setCat(c)}>{c}</button>
+            ))}
+          </div>
+          {filtered.length === 0 ? (
+            <div className="empty-state"><div className="empty-icon">🔍</div><div className="empty-title">No products found</div><div className="empty-sub">Try a different search or category</div></div>
+          ) : (
+            <div className="product-grid">
+              {filtered.map((p) => (
+                <ProductCard key={p.id} product={p} addToCart={addToCart} wishlist={wishlist} toggleWishlist={toggleWishlist}
+                  onClick={() => { setSelectedProduct(p); nav("product"); }} />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ── PRODUCT DETAIL ───────────────────────────────────────────────────────────
+function ProductDetailPage({ product, addToCart, wishlist, toggleWishlist, nav, reviews, setReviews, showToast }) {
+  const [qty, setQty] = useState(1);
+  const [reviewName, setReviewName] = useState("");
+  const [reviewText, setReviewText] = useState("");
+  const [reviewStars, setReviewStars] = useState(5);
+  const productReviews = reviews[product.id] || [];
+
+  const submitReview = () => {
+    if (!reviewName || !reviewText) return showToast("Please fill in name and review");
+    setReviews((r) => ({ ...r, [product.id]: [{ name: reviewName, text: reviewText, stars: reviewStars, date: new Date().toLocaleDateString() }, ...(r[product.id] || [])] }));
+    setReviewName(""); setReviewText(""); setReviewStars(5);
+    showToast("Review submitted! Thank you ✨");
+  };
+
+  return (
+    <div style={{ paddingTop: 68, minHeight: "100vh" }}>
+      <section className="section mesh-bg">
+        <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+          <button className="btn btn-outline btn-sm" onClick={() => nav("store")} style={{ marginBottom: 24 }}>← Back to Store</button>
+          <div className="product-detail">
+            <div className="product-detail-img">
+              <img src={product.image} alt={product.name} />
+            </div>
+            <div>
+              <div style={{ fontSize: ".72rem", fontWeight: 700, letterSpacing: ".14em", textTransform: "uppercase", color: "var(--gold)" }}>{product.category}</div>
+              <h1 className="serif" style={{ fontSize: "2.4rem", fontWeight: 400, marginTop: 8, lineHeight: 1.15 }}>{product.name}</h1>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "12px 0" }}>
+                <span style={{ color: "var(--gold)", fontSize: "1rem" }}>{Stars(product.rating)}</span>
+                <span style={{ fontSize: ".8rem", color: "var(--text-light)" }}>{product.rating} ({product.reviews} reviews)</span>
+              </div>
+              <div className="product-detail-price serif">GH₵ {Number(product.price).toFixed(2)}</div>
+              <p className="product-detail-desc">{product.description}</p>
+              <div className="product-detail-tags">
+                <span className="tag">For: {product.skin_type}</span>
+                <span className="tag">{product.stock > 0 ? `✓ In Stock (${product.stock})` : "Out of Stock"}</span>
+                {product.badge && <span className="tag" style={{ background: "var(--gold-light)" }}>{product.badge}</span>}
+              </div>
+              <div className="qty-big">
+                <button className="qty-big-btn" onClick={() => setQty((q) => Math.max(1, q - 1))}>−</button>
+                <span className="qty-big-num serif">{qty}</span>
+                <button className="qty-big-btn" onClick={() => setQty((q) => q + 1)}>+</button>
+                <span style={{ fontSize: ".8rem", color: "var(--text-light)" }}>Qty</span>
+              </div>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                <button className="btn btn-gold" disabled={product.stock === 0} onClick={() => { for (let i = 0; i < qty; i++) addToCart(product); }}>Add {qty > 1 ? `${qty}x` : ""} to Cart</button>
+                <button className={`btn btn-outline ${wishlist.includes(product.id) ? "" : ""}`} onClick={() => toggleWishlist(product.id)}>
+                  {wishlist.includes(product.id) ? "♥ Wishlisted" : "♡ Wishlist"}
+                </button>
+                <a className="btn btn-wa" href={`https://wa.me/${WA_NUMBER}?text=Hi!%20I'd%20like%20to%20order%20${qty}x%20${encodeURIComponent(product.name)}%20-%20${formatPrice(product.price * qty)}`} target="_blank" rel="noreferrer">📱 Order via WhatsApp</a>
+              </div>
+            </div>
+          </div>
+
+          {/* Reviews */}
+          <div style={{ marginTop: 60 }}>
+            <h2 className="serif" style={{ fontSize: "1.8rem", marginBottom: 24 }}>Customer Reviews</h2>
+            <div className="review-form">
+              <h3 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: "1.2rem", marginBottom: 16 }}>Write a Review</h3>
+              <div className="star-select">
+                {[1, 2, 3, 4, 5].map((s) => (
+                  <span key={s} onClick={() => setReviewStars(s)} style={{ color: s <= reviewStars ? "var(--gold)" : "var(--border)" }}>★</span>
+                ))}
+              </div>
+              <input className="form-input" placeholder="Your name" value={reviewName} onChange={(e) => setReviewName(e.target.value)} style={{ marginBottom: 10 }} />
+              <textarea className="form-input" placeholder="Share your experience…" rows={3} value={reviewText} onChange={(e) => setReviewText(e.target.value)} style={{ marginBottom: 14, resize: "vertical" }} />
+              <button className="btn btn-gold btn-sm" onClick={submitReview}>Submit Review</button>
+            </div>
+            <div className="review-list">
+              {productReviews.length === 0 && <p style={{ color: "var(--text-light)", fontSize: ".88rem" }}>No reviews yet — be the first!</p>}
+              {productReviews.map((r, i) => (
+                <div key={i} className="review-item">
+                  <div className="review-item-header">
+                    <span className="review-item-name">{r.name}</span>
+                    <span style={{ color: "var(--gold)", fontSize: ".85rem" }}>{"★".repeat(r.stars)}</span>
+                  </div>
+                  <p className="review-item-text">{r.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ── WISHLIST PAGE ─────────────────────────────────────────────────────────────
+function WishlistPage({ products, addToCart, toggleWishlist, nav }) {
+  return (
+    <div style={{ paddingTop: 68, minHeight: "100vh" }}>
+      <section className="section mesh-bg">
+        <div style={{ maxWidth: 1200, margin: "0 auto" }}>
+          <div className="section-header">
+            <div className="section-eyebrow">Saved Items</div>
+            <h1 className="serif" style={{ fontSize: "2.5rem", fontWeight: 400 }}>Your Wishlist</h1>
+          </div>
+          {products.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-icon">♡</div>
+              <div className="empty-title">Your wishlist is empty</div>
+              <div className="empty-sub">Save products you love by tapping the heart icon</div>
+              <button className="btn btn-gold" onClick={() => nav("store")}>Browse Products</button>
+            </div>
+          ) : (
+            <div className="product-grid">
+              {products.map((p) => (
+                <ProductCard key={p.id} product={p} addToCart={addToCart} wishlist={products.map((x) => x.id)} toggleWishlist={toggleWishlist} onClick={() => {}} />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ── CHECKOUT MODAL ────────────────────────────────────────────────────────────
+function CheckoutModal({ cart, cartTotal, onClose, onSuccess }) {
+  const [form, setForm] = useState({ name: "", phone: "", address: "", email: "" });
+  const [step, setStep] = useState(1);
+
+  const handleWhatsApp = () => {
+    const txt = cart.map((i) => `${i.qty}x ${i.name} @ ${formatPrice(i.price)}`).join("%0A");
+    window.open(`https://wa.me/${WA_NUMBER}?text=Hello%20AuraGlow!%0A%0ACustomer:%20${encodeURIComponent(form.name)}%0APhone:%20${form.phone}%0AAddress:%20${encodeURIComponent(form.address)}%0A%0AOrder:%0A${txt}%0A%0ATotal:%20${formatPrice(cartTotal)}`, "_blank");
+    onSuccess({ id: `ORD-${Date.now()}`, customer_name: form.name, total: cartTotal, status: "processing", created_at: new Date().toISOString().slice(0, 10), items: cart.length });
+  };
+
+  return (
+    <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal">
+        <div className="modal-header">
+          <span className="modal-title serif">{step === 1 ? "Checkout" : "Payment"}</span>
+          <button className="nav-icon-btn" onClick={onClose}>✕</button>
+        </div>
+        <div className="modal-body">
+          {step === 1 && (
+            <>
+              <div className="form-group"><label className="form-label">Full Name *</label><input className="form-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Akosua Mensah" /></div>
+              <div className="form-group"><label className="form-label">Phone Number *</label><input className="form-input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+233 XXX XXX XXX" /></div>
+              <div className="form-group"><label className="form-label">Delivery Address *</label><textarea className="form-input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Street, Area, City, Region" rows={2} /></div>
+              <div className="form-group"><label className="form-label">Email (optional)</label><input className="form-input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="your@email.com" /></div>
+              <div style={{ background: "var(--nude)", borderRadius: 10, padding: "14px 16px", marginBottom: 20 }}>
+                <div style={{ fontWeight: 600, marginBottom: 10, fontSize: ".85rem" }}>Order Summary</div>
+                {cart.map((i) => <div key={i.id} style={{ display: "flex", justifyContent: "space-between", fontSize: ".82rem", color: "var(--text-mid)", marginBottom: 6 }}><span>{i.qty}x {i.name}</span><span>{formatPrice(i.price * i.qty)}</span></div>)}
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, borderTop: "1px solid var(--border)", paddingTop: 8, marginTop: 8 }}>
+                  <span>Total</span><span className="serif" style={{ fontSize: "1.1rem" }}>{formatPrice(cartTotal)}</span>
+                </div>
+              </div>
+              <button className="btn btn-gold" style={{ width: "100%" }} onClick={() => { if (!form.name || !form.phone || !form.address) return; setStep(2); }}>Continue to Payment →</button>
+            </>
+          )}
+          {step === 2 && (
+            <>
+              <p style={{ fontSize: ".88rem", color: "var(--text-mid)", marginBottom: 20, lineHeight: 1.6 }}>
+                Your order details will be sent to our team on WhatsApp. We'll confirm availability and share payment instructions (Mobile Money, bank transfer, etc.) with you directly.
+              </p>
+              <div style={{ background: "var(--nude)", borderRadius: 10, padding: 14, marginBottom: 24, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontSize: ".88rem" }}>Order Total</span>
+                <span className="serif" style={{ fontSize: "1.3rem", fontWeight: 700 }}>{formatPrice(cartTotal)}</span>
+              </div>
+              <button className="btn btn-wa" style={{ width: "100%", marginBottom: 12, fontSize: ".95rem", padding: "14px" }} onClick={handleWhatsApp}>
+                📱 Complete Order on WhatsApp
+              </button>
+              <button className="btn btn-outline btn-sm" style={{ width: "100%" }} onClick={() => setStep(1)}>← Back</button>
+              <p style={{ fontSize: ".72rem", color: "var(--text-light)", textAlign: "center", marginTop: 12 }}>You'll be redirected to WhatsApp to finalise your order with our team.</p>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── ABOUT PAGE ────────────────────────────────────────────────────────────────
+function AboutPage({ nav }) {
+  return (
+    <div style={{ paddingTop: 68, minHeight: "100vh" }}>
+      <div style={{ background: "linear-gradient(135deg, var(--blush), var(--nude))", padding: "80px 48px", textAlign: "center" }}>
+        <div className="section-eyebrow">Our Story</div>
+        <h1 className="serif" style={{ fontSize: "clamp(2.5rem, 6vw, 4rem)", fontWeight: 400, marginBottom: 16 }}>About AuraGlow</h1>
+        <p style={{ color: "var(--text-mid)", maxWidth: 560, margin: "0 auto", lineHeight: 1.7 }}>Born from a passion for clean beauty and a love for glowing skin. We believe every Ghanaian deserves access to premium, authentic skincare.</p>
+      </div>
+      <section className="section">
+        <div style={{ maxWidth: 900, margin: "0 auto", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 48 }}>
+          <div>
+            <img src="https://images.unsplash.com/photo-1570172619644-dfd03ed5d881?w=600&q=80" alt="About" style={{ width: "100%", borderRadius: "var(--r)", aspectRatio: "4/3", objectFit: "cover" }} />
+          </div>
+          <div>
+            <div className="section-eyebrow">Who We Are</div>
+            <h2 className="serif" style={{ fontSize: "2rem", marginBottom: 20, fontWeight: 400 }}>Ghana's Premium Skincare Destination</h2>
+            <p style={{ fontSize: ".9rem", color: "var(--text-mid)", lineHeight: 1.8, marginBottom: 16 }}>AuraGlow was founded with a simple mission: to bring world-class, authentic skincare products to every corner of Ghana. We carefully curate each product in our collection, ensuring it meets our high standards for quality, safety, and effectiveness.</p>
+            <p style={{ fontSize: ".9rem", color: "var(--text-mid)", lineHeight: 1.8, marginBottom: 24 }}>Our team of skincare enthusiasts tests every product and only carries what truly works for African skin tones and the Ghanaian climate.</p>
+            <button className="btn btn-gold" onClick={() => nav("store")}>Shop Our Collection →</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ── ADMIN LOGIN ───────────────────────────────────────────────────────────────
+function AdminLogin({ onAuth }) {
+  const [email, setEmail] = useState("");
+  const [pass, setPass] = useState("");
+  const [err, setErr] = useState("");
+
+  const login = () => {
+    if (email === "admin@auraglow.com" && pass === "AuraGlow2025!") { onAuth(); }
+    else setErr("Invalid credentials. Try again.");
+  };
+
+  return (
+    <div className="admin-login">
+      <div className="admin-login-box">
+        <div className="admin-login-logo">Aura<span>Glow</span></div>
+        <div className="admin-login-sub">Admin Portal</div>
+        <div className="form-group"><label className="form-label">Email</label><input className="form-input" type="email" placeholder="admin@auraglow.com" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        <div className="form-group"><label className="form-label">Password</label><input className="form-input" type="password" placeholder="••••••••" value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => e.key === "Enter" && login()} /></div>
+        {err && <p style={{ color: "#f87171", fontSize: ".82rem", marginBottom: 14 }}>{err}</p>}
+        <button className="btn btn-gold" style={{ width: "100%" }} onClick={login}>Sign In</button>
+        <p style={{ color: "rgba(255,255,255,.3)", fontSize: ".72rem", textAlign: "center", marginTop: 16 }}>Default: admin@auraglow.com / AuraGlow2025!</p>
+      </div>
+    </div>
+  );
+}
+
+// ── ADMIN DASHBOARD ───────────────────────────────────────────────────────────
+function AdminDashboard({ products, setProducts, orders, setOrders, showToast, nav }) {
+  const [adminPage, setAdminPage] = useState("overview");
+  const [editProduct, setEditProduct] = useState(null);
+  const [newProduct, setNewProduct] = useState({ name: "", price: "", description: "", category: "Serums", skin_type: "All skin types", stock: "", image: "", badge: "" });
+
+  const totalRevenue = orders.reduce((s, o) => s + Number(o.total), 0);
+
+  const saveProduct = () => {
+    if (!newProduct.name || !newProduct.price) return showToast("Name and price are required");
+    if (editProduct) {
+      setProducts((p) => p.map((x) => x.id === editProduct.id ? { ...editProduct, ...newProduct, price: Number(newProduct.price), stock: Number(newProduct.stock), rating: x.rating || 4.5, reviews: x.reviews || 0 } : x));
+      showToast("Product updated!");
+    } else {
+      const p = { id: Date.now(), ...newProduct, price: Number(newProduct.price), stock: Number(newProduct.stock || 0), rating: 4.5, reviews: 0, image: newProduct.image || "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?w=400&q=80" };
+      setProducts((prev) => [p, ...prev]);
+      showToast("Product added!");
+    }
+    setNewProduct({ name: "", price: "", description: "", category: "Serums", skin_type: "All skin types", stock: "", image: "", badge: "" });
+    setEditProduct(null);
+    setAdminPage("products");
+  };
+
+  const startEdit = (p) => { setEditProduct(p); setNewProduct({ ...p, price: String(p.price), stock: String(p.stock) }); setAdminPage("add-product"); };
+  const deleteProduct = (id) => { setProducts((p) => p.filter((x) => x.id !== id)); showToast("Product deleted"); };
+  const updateStatus = (id, status) => setOrders((o) => o.map((x) => x.id === id ? { ...x, status } : x));
+
+  const navItems = [
+    { id: "overview", icon: "📊", label: "Overview" },
+    { id: "products", icon: "🧴", label: "Products" },
+    { id: "add-product", icon: "➕", label: "Add Product" },
+    { id: "orders", icon: "📦", label: "Orders" },
+    { id: "categories", icon: "🏷", label: "Categories" },
+  ];
+
+  return (
+    <div className="admin-layout">
+      <div className="admin-sidebar">
+        <div className="admin-logo">Aura<span>Glow</span> <span style={{ fontSize: ".7rem", color: "rgba(255,255,255,.4)", fontFamily: "DM Sans", fontWeight: 400 }}>Admin</span></div>
+        {navItems.map((item) => (
+          <div key={item.id} className={`admin-nav-item ${adminPage === item.id ? "active" : ""}`} onClick={() => setAdminPage(item.id)}>
+            <span>{item.icon}</span> {item.label}
+          </div>
+        ))}
+        <div style={{ marginTop: "auto", padding: "12px 24px" }}>
+          <button className="btn btn-outline btn-sm" onClick={() => nav("home")} style={{ width: "100%" }}>← View Store</button>
+        </div>
+      </div>
+
+      <div className="admin-main">
+        {adminPage === "overview" && (
+          <>
+            <div className="admin-topbar">
+              <h1 className="admin-page-title serif">Dashboard</h1>
+              <span style={{ fontSize: ".82rem", color: "var(--text-light)" }}>{new Date().toLocaleDateString("en-GH", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}</span>
+            </div>
+            <div className="stat-cards">
+              {[
+                { icon: "🧴", color: "#fef3c7", label: "Total Products", val: products.length },
+                { icon: "📦", color: "#dbeafe", label: "Total Orders", val: orders.length },
+                { icon: "💰", color: "#d1fae5", label: "Revenue (GH₵)", val: `${totalRevenue.toFixed(2)}` },
+                { icon: "⭐", color: "#fce7f3", label: "Avg Rating", val: (products.reduce((s, p) => s + p.rating, 0) / products.length).toFixed(1) },
+              ].map((s) => (
+                <div key={s.label} className="stat-card">
+                  <div className="stat-icon" style={{ background: s.color }}>{s.icon}</div>
+                  <div className="stat-num serif">{s.val}</div>
+                  <div className="stat-label">{s.label}</div>
+                </div>
+              ))}
+            </div>
+            <h2 className="serif" style={{ fontSize: "1.5rem", marginBottom: 20 }}>Recent Orders</h2>
+            <table className="admin-table">
+              <thead><tr><th>Order ID</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>
+                {orders.slice(0, 5).map((o) => (
+                  <tr key={o.id}>
+                    <td style={{ fontWeight: 600 }}>{o.id}</td>
+                    <td>{o.customer_name}</td>
+                    <td>{o.items}</td>
+                    <td className="serif">{formatPrice(o.total)}</td>
+                    <td><span className={`status-badge status-${o.status}`}>{o.status}</span></td>
+                    <td>{o.created_at}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+
+        {adminPage === "products" && (
+          <>
+            <div className="admin-topbar">
+              <h1 className="admin-page-title serif">Products ({products.length})</h1>
+              <button className="btn btn-gold btn-sm" onClick={() => { setEditProduct(null); setNewProduct({ name: "", price: "", description: "", category: "Serums", skin_type: "All skin types", stock: "", image: "", badge: "" }); setAdminPage("add-product"); }}>+ Add Product</button>
+            </div>
+            <table className="admin-table">
+              <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Rating</th><th>Actions</th></tr></thead>
+              <tbody>
+                {products.map((p) => (
+                  <tr key={p.id}>
+                    <td style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <img src={p.image} alt={p.name} style={{ width: 42, height: 42, borderRadius: 8, objectFit: "cover" }} />
+                      <div><div style={{ fontWeight: 600, fontSize: ".85rem" }}>{p.name}</div>{p.badge && <span className="status-badge" style={{ background: "var(--gold-light)", color: "var(--gold-dark)" }}>{p.badge}</span>}</div>
+                    </td>
+                    <td>{p.category}</td>
+                    <td className="serif">{formatPrice(p.price)}</td>
+                    <td>{p.stock === 0 ? <span style={{ color: "#dc2626", fontWeight: 600 }}>Out</span> : p.stock}</td>
+                    <td>⭐ {p.rating}</td>
+                    <td>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button className="btn btn-outline btn-sm" onClick={() => startEdit(p)}>Edit</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => deleteProduct(p.id)}>Delete</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+
+        {adminPage === "add-product" && (
+          <>
+            <div className="admin-topbar">
+              <h1 className="admin-page-title serif">{editProduct ? "Edit Product" : "Add New Product"}</h1>
+            </div>
+            <div className="product-form">
+              <div className="form-row">
+                <div className="form-group"><label className="form-label">Product Name *</label><input className="form-input" value={newProduct.name} onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })} placeholder="e.g. Rose Glow Serum" /></div>
+                <div className="form-group"><label className="form-label">Price (GH₵) *</label><input className="form-input" type="number" value={newProduct.price} onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })} placeholder="e.g. 189" /></div>
+              </div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label className="form-label">Category</label>
+                  <select className="form-input form-select" value={newProduct.category} onChange={(e) => setNewProduct({ ...newProduct, category: e.target.value })}>
+                    {CATEGORIES.filter((c) => c !== "All").map((c) => <option key={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Skin Type</label>
+                  <select className="form-input form-select" value={newProduct.skin_type} onChange={(e) => setNewProduct({ ...newProduct, skin_type: e.target.value })}>
+                    {["All skin types", "Dry & Combination", "Oily", "Sensitive & Normal", "Dry & Mature", "Combination"].map((s) => <option key={s}>{s}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="form-row">
+                <div className="form-group"><label className="form-label">Stock Quantity</label><input className="form-input" type="number" value={newProduct.stock} onChange={(e) => setNewProduct({ ...newProduct, stock: e.target.value })} placeholder="e.g. 25" /></div>
+                <div className="form-group">
+                  <label className="form-label">Badge (optional)</label>
+                  <select className="form-input form-select" value={newProduct.badge} onChange={(e) => setNewProduct({ ...newProduct, badge: e.target.value })}>
+                    <option value="">None</option>
+                    {["Best Seller", "New", "Popular", "Luxury", "Sale"].map((b) => <option key={b}>{b}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="form-group"><label className="form-label">Product Description</label><textarea className="form-input" rows={3} value={newProduct.description} onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })} placeholder="Describe the product, key ingredients, benefits…" /></div>
+              <div className="form-group"><label className="form-label">Image URL</label><input className="form-input" value={newProduct.image} onChange={(e) => setNewProduct({ ...newProduct, image: e.target.value })} placeholder="https://... or leave blank for default" /></div>
+              <div className="img-upload" onClick={() => {}}>
+                <div className="img-upload-icon">📸</div>
+                <div className="img-upload-text">Upload product image<br /><span style={{ fontSize: ".72rem" }}>JPG, PNG up to 10MB (coming soon with Supabase Storage)</span></div>
+              </div>
+              <div style={{ display: "flex", gap: 12, marginTop: 24 }}>
+                <button className="btn btn-gold" onClick={saveProduct}>{editProduct ? "Save Changes" : "Add Product"}</button>
+                <button className="btn btn-outline" onClick={() => setAdminPage("products")}>Cancel</button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {adminPage === "orders" && (
+          <>
+            <div className="admin-topbar">
+              <h1 className="admin-page-title serif">Orders ({orders.length})</h1>
+            </div>
+            <table className="admin-table">
+              <thead><tr><th>Order ID</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th><th>Update</th></tr></thead>
+              <tbody>
+                {orders.map((o) => (
+                  <tr key={o.id}>
+                    <td style={{ fontWeight: 600 }}>{o.id}</td>
+                    <td>{o.customer_name}</td>
+                    <td>{o.items}</td>
+                    <td className="serif">{formatPrice(o.total)}</td>
+                    <td><span className={`status-badge status-${o.status}`}>{o.status}</span></td>
+                    <td>{o.created_at}</td>
+                    <td>
+                      <select className="form-input" style={{ padding: "6px 10px", fontSize: ".78rem", borderRadius: 8 }} value={o.status} onChange={(e) => updateStatus(o.id, e.target.value)}>
+                        {["processing", "shipped", "delivered", "cancelled"].map((s) => <option key={s}>{s}</option>)}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+
+        {adminPage === "categories" && (
+          <>
+            <div className="admin-topbar"><h1 className="admin-page-title serif">Categories</h1></div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 16 }}>
+              {CATEGORIES.filter((c) => c !== "All").map((c) => (
+                <div key={c} style={{ background: "var(--white)", borderRadius: "var(--r)", padding: 24, border: "1px solid var(--border)", textAlign: "center" }}>
+                  <div style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: "1.2rem", marginBottom: 8 }}>{c}</div>
+                  <div style={{ fontSize: ".78rem", color: "var(--text-light)" }}>{products.filter((p) => p.category === c).length} products</div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── HELPER COMPONENTS ─────────────────────────────────────────────────────────
+function NewsletterSection({ showToast }) {
+  const [email, setEmail] = useState("");
+  return (
+    <div className="newsletter-section">
+      <div className="newsletter-title serif">Stay in the Glow</div>
+      <div className="newsletter-sub">Subscribe for skincare tips, exclusive offers and new arrivals.</div>
+      <div className="newsletter-form">
+        <input className="newsletter-input" placeholder="Enter your email address" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <button className="newsletter-btn" onClick={() => { if (email) { showToast("Subscribed! 🌸"); setEmail(""); } }}>Subscribe</button>
+      </div>
+    </div>
+  );
+}
+
+function ContactForm({ showToast }) {
+  const [form, setForm] = useState({ name: "", email: "", message: "" });
+  return (
+    <div style={{ background: "var(--white)", borderRadius: "var(--r)", padding: 28, border: "1px solid var(--border)" }}>
+      <h3 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: "1.3rem", marginBottom: 20 }}>Send a Message</h3>
+      <div className="form-group"><label className="form-label">Your Name</label><input className="form-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Akosua" /></div>
+      <div className="form-group"><label className="form-label">Email</label><input className="form-input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="your@email.com" /></div>
+      <div className="form-group"><label className="form-label">Message</label><textarea className="form-input" rows={4} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="How can we help you?" /></div>
+      <button className="btn btn-gold" onClick={() => { if (form.name && form.message) { showToast("Message sent! We'll reply within 24 hours."); setForm({ name: "", email: "", message: "" }); } }}>Send Message</button>
+    </div>
+  );
+}
+
+function SiteFooter({ nav, showToast }) {
+  return (
+    <>
+      <footer className="footer">
+        <div className="footer-grid" style={{ maxWidth: 1200, margin: "0 auto 48px" }}>
+          <div>
+            <div className="footer-brand-name">Aura<span>Glow</span></div>
+            <p className="footer-desc">Ghana's premium skincare destination. Clean formulas, authentic products, fast nationwide delivery.</p>
+            <div className="social-links">
+              {["📘", "📸", "🐦", "▶️"].map((icon, i) => <button key={i} className="social-btn">{icon}</button>)}
+            </div>
+          </div>
+          <div>
+            <div className="footer-heading">Shop</div>
+            {["Serums", "Moisturisers", "Cleansers", "Oils", "Sunscreen"].map((l) => <span key={l} className="footer-link" onClick={() => nav("store")}>{l}</span>)}
+          </div>
+          <div>
+            <div className="footer-heading">Info</div>
+            {[["About Us", "about"], ["Contact Us", "home"], ["FAQs", "home"], ["Admin", "admin-login"]].map(([l, p]) => <span key={l} className="footer-link" onClick={() => nav(p)}>{l}</span>)}
+          </div>
+          <div>
+            <div className="footer-heading">Contact</div>
+            <p className="footer-link">📱 +233 266 601 710</p>
+            <p className="footer-link">📧 auraglow@gmail.com</p>
+            <p className="footer-link">📍 Cape Coast, Ghana</p>
+            <a className="btn btn-wa btn-sm" href={`https://wa.me/${WA_NUMBER}`} target="_blank" rel="noreferrer" style={{ marginTop: 12, display: "inline-flex", textDecoration: "none" }}>Chat on WhatsApp</a>
+          </div>
+        </div>
+        <div className="footer-bottom" style={{ maxWidth: 1200, margin: "0 auto" }}>
+          <span>© 2025 AuraGlow. All rights reserved. Made with 🌸 in Ghana.</span>
+          <span>Orders completed securely via WhatsApp</span>
+        </div>
+      </footer>
+    </>
+  );
+}
